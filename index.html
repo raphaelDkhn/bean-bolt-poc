@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bean & Bolt order intake</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+  :root {
+    --sage: #dfe6da; --paper: #fff; --ink: #1c2a22; --quiet: #52625a;
+    --line: #c3cec0; --green: #1f5138;
+    --light: #c98f4f; --medium: #94592f; --medium-dark: #613820; --dark: #2f1b12;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--sage); color: var(--ink);
+    font: 16px/1.5 "Schibsted Grotesk", system-ui, sans-serif; }
+  header, main { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+  header { padding-top: 32px; padding-bottom: 24px; }
+  h1 { font-size: 30px; line-height: 1.15; margin: 0 0 4px; letter-spacing: -.02em; }
+  h2 { font-size: 20px; line-height: 1.25; margin: 0 0 4px; }
+  p { margin: 0; }
+  .hint { color: var(--quiet); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; padding-bottom: 56px; align-items: start; }
+  .order { background: var(--paper); padding: 24px; border-radius: 4px; }
+  label { display: block; font-weight: 500; margin: 16px 0 6px; }
+  input, textarea { width: 100%; font: inherit; color: inherit; background: #fff;
+    border: 1px solid #7c8c82; border-radius: 3px; padding: 10px 12px; }
+  textarea { min-height: 150px; resize: vertical; }
+  button { font: inherit; cursor: pointer; }
+  .submit { margin-top: 16px; background: var(--green); color: #fff; font-weight: 700;
+    border: 0; border-radius: 3px; padding: 11px 26px; }
+  .submit:hover { background: #163c29; }
+  :focus-visible { outline: 3px solid #d0862c; outline-offset: 2px; }
+  #status { margin-top: 12px; min-height: 24px; font-weight: 500; }
+  .samples { margin-top: 28px; }
+  .samples ul { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .samples li { border-bottom: 1px solid var(--line); }
+  .samples button { width: 100%; text-align: left; background: none; border: 0; color: inherit; padding: 12px 8px; }
+  .samples button:hover { background: #eef2eb; }
+  .samples button[aria-pressed="true"] { background: #e3ecdf; box-shadow: inset 4px 0 var(--green); padding-left: 16px; }
+  .who { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
+  .who span { color: var(--quiet); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th { text-align: left; font-weight: 500; color: var(--quiet); }
+  th, td { padding: 10px 12px 10px 0; border-bottom: 1px solid #b3c1b1; vertical-align: top; }
+  .num { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sku, .bag { white-space: nowrap; }
+  .roast { white-space: nowrap; }
+  .roast::before { content: ""; display: inline-block; width: 11px; height: 16px; border-radius: 50%;
+    margin-right: 8px; vertical-align: -3px; transform: rotate(24deg); background: var(--c); }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 520px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .order { padding: 18px 16px; }
+    table { font-size: 14px; } th, td { padding-right: 8px; } .sku { white-space: normal; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bean & Bolt order intake</h1>
+  <p class="hint">Paste a customer's message and check it against the catalog.</p>
+</header>
+<main>
+  <section class="order" aria-labelledby="order-h">
+    <h2 id="order-h">New order</h2>
+    <form id="form">
+      <label for="customer">Customer name</label>
+      <input id="customer" autocomplete="off" required>
+      <label for="message">Order message</label>
+      <textarea id="message" placeholder="Paste the WhatsApp message or email as the customer wrote it" required></textarea>
+      <button class="submit">Submit</button>
+      <p id="status" role="status"></p>
+    </form>
+    <div class="samples">
+      <h2>Sample messages</h2>
+      <p class="hint">Click one to copy it into the form.</p>
+      <ul id="samples"></ul>
+    </div>
+  </section>
+  <section aria-labelledby="catalog-h">
+    <h2 id="catalog-h">Catalog</h2>
+    <p class="hint">Prices are per bag, in shekels. Minimum order is 3 bags.</p>
+    <table>
+      <thead><tr><th scope="col">SKU</th><th scope="col">Name</th><th scope="col">Roast</th><th scope="col">Bag size</th><th scope="col" class="num">Price</th></tr></thead>
+      <tbody id="catalog"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  async function loadJSON(file) {
+    const res = await fetch(file);
+    if (!res.ok) throw new Error(file + " returned " + res.status);
+    return res.json();
+  }
+
+  loadJSON("catalog.json").then(products => {
+    for (const p of products) {
+      const row = el("tr");
+      const roast = el("td", p.roast, "roast");
+      roast.style.setProperty("--c", `var(--${p.roast})`);
+      row.append(el("td", p.sku, "sku"), el("td", p.name), roast, el("td", p.bag, "bag"), el("td", "₪" + p.price, "num"));
+      $("catalog").append(row);
+    }
+  }).catch(err => {
+    console.error(err);
+    const cell = el("td", "The catalog did not load. Check that catalog.json is next to index.html, then reload.");
+    cell.colSpan = 5;
+    const row = el("tr"); row.append(cell); $("catalog").append(row);
+  });
+
+  loadJSON("sample-orders.json").then(orders => {
+    for (const o of orders) {
+      const btn = el("button");
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", "false");
+      const when = new Date(o.received_at).toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+      const channel = o.channel === "whatsapp" ? "WhatsApp" : "Email";
+      const who = el("div", undefined, "who");
+      who.append(el("strong", o.customer), el("span", `${channel}, ${when}`));
+      btn.append(who, el("div", o.message));
+      btn.addEventListener("click", () => {
+        $("customer").value = o.customer;
+        $("message").value = o.message;
+        $("status").textContent = "";
+        document.querySelectorAll("#samples button").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+        $("message").focus();
+      });
+      const li = el("li"); li.append(btn); $("samples").append(li);
+    }
+  }).catch(err => {
+    console.error(err);
+    $("samples").append(el("li", "The sample messages did not load. Check that sample-orders.json is next to index.html, then reload."));
+  });
+
+  $("form").addEventListener("submit", e => {
+    e.preventDefault();
+    $("status").textContent = "Order processing is connected in Session 2.";
+  });
+</script>
+</body>
+</html>
